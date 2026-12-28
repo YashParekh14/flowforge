@@ -5,9 +5,16 @@ import '@xyflow/react/dist/style.css';
 import './style.css';
 import NodeForm from './NodeForm.jsx';
 
+// Public demo build: no server, recorded data, nothing is sent or saved.
+const DEMO = import.meta.env.VITE_DEMO === '1';
+// Loaded only in the demo build, so normal builds carry no demo code or data.
+const demo = DEMO ? await import('./demo.js') : null;
+const demoPrompts = demo?.demoPrompts ?? [];
+
 // Token is kept for this tab only.
 const token = () => sessionStorage.getItem('token') ?? '';
 async function api(path, method = 'GET', body) {
+  if (DEMO) return demo.demoApi(path, method, body);
   const res = await fetch('/api' + path, { method, headers: { authorization: 'Bearer ' + token(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error);
@@ -70,6 +77,8 @@ function Editor({ say }) {
     <div className="grid">
       <ReactFlow onInit={setFlow} nodes={nodes} edges={edges} onNodesChange={onNodes} onEdgesChange={onEdges} onConnect={connect} onNodeClick={pickNode} onEdgeClick={(_, e) => setSel({ edge: e.id })} fitView><Background /><Controls /></ReactFlow>
       <aside>
+        {DEMO && <><p className="note">Demo: Generate shows workflows Claude produced for these prompts in real runs. Pick one:</p>
+          {demoPrompts.map((p) => <button key={p} className="sample" onClick={() => setPrompt(p)}>{p}</button>)}</>}
         <textarea rows="3" placeholder="Describe a workflow in plain English" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         <button className="primary" disabled={busy || !prompt} onClick={guard(async () => { const g = await api('/generate', 'POST', { prompt }); show(g.name, g.definition); say('Draft generated. Review it, then save.'); })}>{busy ? 'Working…' : 'Generate'}</button>
         <hr />
@@ -108,12 +117,13 @@ function Dashboard({ say }) {
 }
 
 function App() {
-  const [tab, setTab] = useState('Editor'), [msg, setMsg] = useState(''), [ok, setOk] = useState(!!token()), [value, setValue] = useState('');
+  const [tab, setTab] = useState('Editor'), [msg, setMsg] = useState(''), [ok, setOk] = useState(DEMO || !!token()), [value, setValue] = useState('');
   const say = (m) => setMsg(String(m?.message ?? m));
   if (!ok) return <main><form onSubmit={(e) => { e.preventDefault(); sessionStorage.setItem('token', value); setOk(true); }}>
     <p>Enter the ADMIN_TOKEN from your .env</p><input type="password" value={value} onChange={(e) => setValue(e.target.value)} /> <button>Open</button></form></main>;
   const Page = { Editor, Runs, Dashboard }[tab];
-  return <><header><b>FlowForge</b>{['Editor', 'Runs', 'Dashboard'].map((t) => <button key={t} className={t === tab ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</header>
+  return <>{DEMO && <div className="demo">Live demo with data recorded from real runs. Nothing here is sent or saved. <a href="https://github.com/YashParekh14/flowforge">Source on GitHub</a></div>}
+    <header><b>FlowForge</b>{['Editor', 'Runs', 'Dashboard'].map((t) => <button key={t} className={t === tab ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</header>
     {msg && <div className="msg" onClick={() => setMsg('')}>{msg}</div>}<Page say={say} /></>;
 }
 createRoot(document.getElementById('root')).render(<App />);
