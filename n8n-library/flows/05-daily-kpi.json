@@ -1,0 +1,173 @@
+{
+  "id": "flow05Kpi00000001",
+  "name": "05 · Daily Stripe report to Slack",
+  "nodes": [
+    {
+      "id": "flow05Kpi00000001-0",
+      "name": "Every day 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "flow05Kpi00000001-1",
+      "name": "Yesterday",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const end = $today.toSeconds();\nreturn [{ json: { start: $today.minus({ days: 1 }).toSeconds(), end } }];"
+      }
+    },
+    {
+      "id": "flow05Kpi00000001-2",
+      "name": "Stripe: charges",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "https://api.stripe.com/v1/charges",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "100"
+            },
+            {
+              "name": "created[gte]",
+              "value": "={{ $json.start }}"
+            },
+            {
+              "name": "created[lt]",
+              "value": "={{ $json.end }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "stripeApi": {
+          "id": "REPLACE_stripeApi",
+          "name": "Stripe"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "flow05Kpi00000001-3",
+      "name": "Totals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst by = {};\nfor (const c of r.data) if (c.paid && c.status === 'succeeded') {\n  by[c.currency] ??= { count: 0, amount: 0 };\n  by[c.currency].count++; by[c.currency].amount += c.amount - c.amount_refunded;\n}\nconst lines = Object.entries(by).map(([k, v]) => k.toUpperCase() + ' ' + (v.amount / 100).toFixed(2) + ' from ' + v.count + ' payments');\nif (r.has_more) lines.push('Warning: over 100 charges, totals are partial');\nreturn [{ json: { report: 'Yesterday: ' + (lines.join('\\n') || 'no payments') } }];"
+      }
+    },
+    {
+      "id": "flow05Kpi00000001-4",
+      "name": "Slack: report",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.report }}",
+        "otherOptions": {}
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_slackApi",
+          "name": "Slack bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Every day 08:30": {
+      "main": [
+        [
+          {
+            "node": "Yesterday",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday": {
+      "main": [
+        [
+          {
+            "node": "Stripe: charges",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stripe: charges": {
+      "main": [
+        [
+          {
+            "node": "Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Totals": {
+      "main": [
+        [
+          {
+            "node": "Slack: report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

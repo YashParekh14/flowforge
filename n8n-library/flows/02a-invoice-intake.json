@@ -1,0 +1,101 @@
+{
+  "id": "flow02aInvoiceIn",
+  "name": "02a · Invoice intake: Gmail",
+  "nodes": [
+    {
+      "id": "flow02aInvoiceIn-0",
+      "name": "New invoice email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "label:invoices has:attachment filename:pdf"
+        },
+        "options": {
+          "downloadAttachments": true,
+          "dataPropertyAttachmentsPrefixName": "attachment_"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_gmailOAuth2",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "id": "flow02aInvoiceIn-1",
+      "name": "One item per PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One item per PDF attachment, binary renamed to `invoice`.\nconst MAX_BYTES = 10 * 1024 * 1024;\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const { json, binary = {} } = items[i];\n  for (const [key, file] of Object.entries(binary)) {\n    const isPdf = file.mimeType === 'application/pdf' || /\\.pdf$/i.test(file.fileName ?? '');\n    if (!isPdf) continue;\n    const bytes = (await this.helpers.getBinaryDataBuffer(i, key)).length;\n    if (bytes > MAX_BYTES) continue;\n    out.push({\n      json: {\n        messageId: json.id,\n        from: json.from?.value?.[0]?.address ?? json.from?.text ?? null,\n        subject: json.subject ?? '',\n        fileName: file.fileName ?? 'invoice.pdf',\n        receivedAt: new Date().toISOString(),\n      },\n      binary: { invoice: file },\n    });\n  }\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "flow02aInvoiceIn-2",
+      "name": "Process each invoice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "flow02bInvoiceRun",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New invoice email": {
+      "main": [
+        [
+          {
+            "node": "One item per PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per PDF": {
+      "main": [
+        [
+          {
+            "node": "Process each invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

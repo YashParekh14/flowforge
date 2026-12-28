@@ -1,0 +1,143 @@
+{
+  "name": "00 · Error handler (shared)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Shared error workflow\nSet this as **Settings → Error workflow** on every flow in the library. Every failed execution is logged to `run_log` and posted to Slack with a link to the execution.",
+        "width": 420,
+        "height": 180,
+        "color": 3
+      },
+      "id": "ab2fa38e-0000-4000-8000-000000000000",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e68c8edb-0000-4000-8000-000000000000",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error workflow: n8n calls this with details of any failed execution of a workflow\n// whose settings point here. Shape: { execution: { id, url, error, lastNodeExecuted }, workflow: { id, name } }\nconst e = $input.first().json;\nconst exec = e.execution ?? {};\nconst err = exec.error ?? {};\n\nreturn [{\n  json: {\n    run_id: String(exec.id ?? 'unknown'),\n    workflow: e.workflow?.name ?? 'unknown',\n    status: 'failed',\n    failed_node: exec.lastNodeExecuted ?? null,\n    error_message: String(err.message ?? 'Unknown error').slice(0, 1000),\n    execution_url: exec.url ?? null,\n    slackText:\n      ':rotating_light: *' + (e.workflow?.name ?? 'Workflow') + '* failed at *' +\n      (exec.lastNodeExecuted ?? '?') + '*\\n> ' + String(err.message ?? 'Unknown error').slice(0, 300) +\n      (exec.url ? '\\n<' + exec.url + '|Open execution>' : ''),\n  },\n}];\n"
+      },
+      "id": "ab3f202f-0000-4000-8000-000000000000",
+      "name": "Format error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {
+          "mrkdwn": true
+        }
+      },
+      "id": "d56ff4a3-0000-4000-8000-000000000000",
+      "name": "Alert Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        -100
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_slack",
+          "name": "Slack bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO run_log (run_id, workflow, status, failed_node, error_message, details) VALUES ($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT (run_id, workflow) DO UPDATE SET status = EXCLUDED.status, failed_node = EXCLUDED.failed_node, error_message = EXCLUDED.error_message;",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id, $json.workflow, $json.status, $json.failed_node, $json.error_message, JSON.stringify({ url: $json.execution_url })] }}"
+        }
+      },
+      "id": "2c2f411d-0000-4000-8000-000000000000",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_postgres",
+          "name": "Ops Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Format error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format error": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "versionId": "f99c655361b58d33597e7fe396901761ffc3",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

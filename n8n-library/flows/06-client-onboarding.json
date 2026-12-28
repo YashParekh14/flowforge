@@ -1,0 +1,179 @@
+{
+  "id": "flow06Onboard0001",
+  "name": "06 · Client onboarding",
+  "nodes": [
+    {
+      "id": "flow06Onboard0001-0",
+      "name": "Contract signed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contract-signed",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_httpHeaderAuth",
+          "name": "Onboarding webhook secret"
+        }
+      },
+      "webhookId": "onboard-0001"
+    },
+    {
+      "id": "flow06Onboard0001-1",
+      "name": "Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body ?? {};\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(b.email ?? '')) throw new Error('invalid email');\nconst clean = (s) => String(s ?? '').replace(/[\\r\\n]+/g, ' ').trim().slice(0, 100);\nreturn [{ json: { email: b.email, name: clean(b.name), company: clean(b.company) } }];"
+      }
+    },
+    {
+      "id": "flow06Onboard0001-2",
+      "name": "Drive: client folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "name": "={{ $json.company || $json.name }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_googleDriveOAuth2Api",
+          "name": "Google Drive"
+        }
+      }
+    },
+    {
+      "id": "flow06Onboard0001-3",
+      "name": "Gmail: welcome draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ 'Welcome, ' + $('Validate').first().json.name }}",
+        "emailType": "text",
+        "message": "={{ 'Hi ' + $('Validate').first().json.name + ',\\n\\nWelcome aboard. Please send three times that suit you for our kickoff call.\\n' }}",
+        "options": {
+          "sendTo": "={{ $('Validate').first().json.email }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_gmailOAuth2",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "id": "flow06Onboard0001-4",
+      "name": "Slack: team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ 'New client: ' + $('Validate').first().json.company + '. Folder created; welcome email is waiting in Gmail drafts.' }}",
+        "otherOptions": {}
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_slackApi",
+          "name": "Slack bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Contract signed": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Drive: client folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive: client folder": {
+      "main": [
+        [
+          {
+            "node": "Gmail: welcome draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail: welcome draft": {
+      "main": [
+        [
+          {
+            "node": "Slack: team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
