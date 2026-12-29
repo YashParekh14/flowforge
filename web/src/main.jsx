@@ -17,6 +17,8 @@ const token = () => sessionStorage.getItem('token') ?? '';
 async function api(path, method = 'GET', body) {
   if (DEMO) return demo.demoApi(path, method, body);
   const res = await fetch('/api' + path, { method, headers: { authorization: 'Bearer ' + token(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  // A wrong or expired token sends you back to sign in.
+  if (res.status === 401) { sessionStorage.removeItem('token'); sessionStorage.setItem('signin', 'That token didn’t work. Check ADMIN_TOKEN in your .env file and try again.'); location.reload(); return new Promise(() => {}); }
   const json = await res.json();
   if (!res.ok) throw new Error(json.error);
   return json;
@@ -318,8 +320,9 @@ function Dashboard({ say }) {
 function App() {
   const [tab, setTab] = useState('Editor'), [msg, setMsg] = useState(''), [ok, setOk] = useState(DEMO || !!token()), [value, setValue] = useState('');
   const say = (m) => { setMsg(String(m?.message ?? m)); clearTimeout(say.t); say.t = setTimeout(() => setMsg(''), 4000); };
-  if (!ok) return <div className="signin"><form onSubmit={(e) => { e.preventDefault(); sessionStorage.setItem('token', value); setOk(true); }}>
-    <h1><Logo />FlowForge</h1><label className="field">Admin token<input type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} /><small>It’s ADMIN_TOKEN in your .env file.</small></label><button className="primary wide">Sign in</button></form></div>;
+  const retry = sessionStorage.getItem('signin');
+  if (!ok) return <div className="signin"><form onSubmit={(e) => { e.preventDefault(); sessionStorage.removeItem('signin'); sessionStorage.setItem('token', value.trim().replace(/^ADMIN_TOKEN=/, '')); setOk(true); }}>
+    <h1><Logo />FlowForge</h1>{retry && <p className="signin-error" role="alert">{retry}</p>}<label className="field">Admin token<input type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} /><small>It’s ADMIN_TOKEN in your .env file.</small></label><button className="primary wide">Sign in</button></form></div>;
   const Page = { Editor, Runs, Dashboard }[tab];
   return <div className="app">
     {DEMO && <div className="demo">This is a live demo built from real runs. Nothing you do here is sent or saved. <a href="https://github.com/YashParekh14/flowforge">See the code on GitHub</a></div>}
