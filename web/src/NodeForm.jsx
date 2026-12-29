@@ -24,6 +24,7 @@ const OUTPUTS = {
   'ai.summarise': () => ['text'], 'ai.draft': () => ['text'], 'ai.agent': () => ['text'],
   approval: () => ['approved'], 'slack.message': () => ['ts'], 'postgres.query': () => ['rows'],
 };
+const LABELS = { spreadsheetId: 'Spreadsheet ID', sql: 'SQL', url: 'URL', op: 'Comparison', left: 'Value', right: 'Compare with', seconds: 'Seconds', credential: 'Credential name', retries: 'Retries if it fails' };
 const asText = (v) => v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 2);
 
 // Everything a step can read: trigger fields, then outputs of the steps before it.
@@ -54,7 +55,7 @@ function Field({ name, kind = 'text', value, onChange, onFocus }) {
     try { onChange(JSON.parse(text)); } catch { setBad(true); }
   };
   const props = { value: shown, onChange: (e) => change(e.target.value), onFocus: (e) => onFocus(e.target, shown, change), onBlur: () => { if (!bad) setDraft(null); } };
-  return <label>{name}{kind === 'list' && ' (comma separated)'}
+  return <label className="field">{LABELS[name] ?? name[0].toUpperCase() + name.slice(1)}{kind === 'list' && <small className="inline"> comma separated</small>}
     {kind === 'op' ? <select {...props}><option value="">choose</option>{['eq', 'neq', 'gt', 'lt', 'contains'].map((o) => <option key={o}>{o}</option>)}</select>
       : kind === 'area' || kind === 'json' ? <textarea rows="3" {...props} /> : <input {...props} />}
     {bad && <small className="failed">Not valid JSON yet, so it is not applied</small>}
@@ -73,15 +74,17 @@ export default function NodeForm({ node, nodes, edges, triggerFields, onChange }
   };
   const param = (key, value) => onChange({ ...spec, params: { ...spec.params, [key]: value } });
   return <>
-    <b>{spec.id}</b> <small>{spec.type}</small>
+    <p className="hint">Later steps read this one as <code>steps.{spec.id}</code>.</p>
     {(FIELDS[spec.type] ?? []).map(([name, kind]) => <Field key={name} name={name} kind={kind} value={spec.params[name]} onChange={(v) => param(name, v)} onFocus={onFocus} />)}
-    <p>Insert data: click in a box above, then click a value.</p>
+    <h3 className="sub">Insert data</h3>
+    <p className="hint">Click in a box above, then pick a value to drop it in.</p>
     <div className="chips">{available(node.id, nodes, edges, triggerFields).map((path) =>
       <button key={path} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(path)}>{path}</button>)}</div>
-    <div className="row"><input placeholder="other webhook field" value={custom} onChange={(e) => setCustom(e.target.value)} />
+ <div className="row"><input aria-label="Other webhook field" placeholder="Other webhook field" value={custom} onChange={(e) => setCustom(e.target.value)} />
       <button onMouseDown={(e) => e.preventDefault()} onClick={() => custom && insert('trigger.' + custom)}>Insert</button></div>
+    <h3 className="sub">Settings</h3>
     <Field name="credential" value={spec.credential} onChange={(v) => onChange({ ...spec, credential: v })} onFocus={onFocus} />
     <Field name="retries" kind="number" value={spec.retries} onChange={(v) => onChange({ ...spec, retries: v ?? 2 })} onFocus={onFocus} />
-    <p>Changes apply as you type. Press Save to keep them.</p>
+    <p className="hint small">Changes show on the canvas as you type. Press Save to keep them.</p>
   </>;
 }
